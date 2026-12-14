@@ -1,0 +1,5 @@
+# The keys and bank tokens live in ~/.plaid-bridge, never here.
+.venv/
+__pycache__/
+vault.*
+.env
