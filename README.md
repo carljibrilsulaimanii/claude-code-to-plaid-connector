@@ -428,6 +428,7 @@ both sides before calling it missed.
 | `transactions(start, end, bank, search, min_amount, limit)` | Transactions with totals by category. Last 30 days unless you say otherwise |
 | `cards` | Every card: balance, limit, percent used, minimum, due date, APR, statement |
 | `set_card(...)`, `remove_card(name)` | Add, update or delete a hand-entered card |
+| `live_check(bank, allowed)` | Stop live balance checks for one bank that asks for a code each time (see Troubleshooting) |
 
 ## Cutting off access
 
@@ -466,6 +467,7 @@ Each asks you to type `YES`.
 | No `plaid` tools in Claude | The session started before Step 2 | [Step 2b](#step-2-register-it-with-claude-code) |
 | `Plaid keys are not saved yet` | Step 5 isn't done, or a different Windows login | [Step 5](#step-5-save-your-keys) |
 | `The bank wants you to sign in again` | The bank ended the connection | Ask Claude to use `fix_link`; don't link it again |
+| A bank asks you to sign in again minutes after `fix_link` worked | Some banks (Prosper, for one) want a new one-time code every time Plaid asks for a live balance | Ask Claude to run `live_check("bank name", false)`, then `fix_link` once more. That bank then shows Plaid's saved balance, which Plaid refreshes in the background |
 | `still_waiting` after you said done | You stopped on **Your accounts** | [6d](#step-6-link-your-banks-and-cards) |
 | Balance marked `saved` | The bank didn't answer the live request | Try later, or check the bank's app |
 | A card shows no minimum or due date | That issuer doesn't share statement details | Check the card's app, or [7a](#step-7-add-the-cards-plaid-cant-reach) |

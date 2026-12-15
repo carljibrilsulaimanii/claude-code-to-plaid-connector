@@ -202,7 +202,10 @@ def balances(bank: str = "") -> dict:
     for item in pc.pick(pc.load()["items"], bank):
         tok = {"access_token": item["access_token"]}
         try:
-            r, source = pc.call("/accounts/balance/get", tok, timeout=90), "live"
+            if item.get("saved_only"):
+                r, source = pc.call("/accounts/get", tok), "saved"
+            else:
+                r, source = pc.call("/accounts/balance/get", tok, timeout=90), "live"
         except pc.PlaidError as live:
             try:
                 r, source = pc.call("/accounts/get", tok), "saved"
@@ -274,6 +277,22 @@ def transactions(start: str = "", end: str = "", bank: str = "", search: str = "
         "transactions": found[:max(limit, 0)],
         "problems": problems,
     }
+
+
+@tool
+def live_check(bank: str, allowed: bool) -> dict:
+    """Turn live balance checks on or off for one linked bank. Some banks (Prosper, for one)
+    ask for a new one-time code whenever Plaid fetches a live balance, which breaks the link
+    until the user signs in again. With live checks off, balances() returns Plaid's saved
+    number for that bank instead, marked 'saved'. Cards and transactions are unaffected."""
+    hit = pc.pick(pc.load()["items"], bank)
+    if not bank or len(hit) != 1:
+        raise ValueError("Name exactly one linked bank")
+    with pc.edit() as v:
+        for i in v["items"]:
+            if i["item_id"] == hit[0]["item_id"]:
+                i["saved_only"] = not allowed
+    return {"bank": hit[0]["institution"], "live_balance_checks": allowed}
 
 
 @tool

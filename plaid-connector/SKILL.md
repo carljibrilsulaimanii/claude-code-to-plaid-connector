@@ -65,6 +65,7 @@ No Python: compare the folder with the GitHub link above by hand.
 | `transactions(start, end, bank, search, min_amount, limit)` | Transactions with totals. Totals include transfers and card payments |
 | `cards` | Every card, highest use first |
 | `set_card(name, balance, limit, minimum, due_date, as_of)`, `remove_card(name)` | Cards Plaid can't reach |
+| `live_check(bank, allowed)` | Off for a bank that asks for a code on every live balance; `balances` then uses the saved number |
 
 **Tools missing in this session** (it started before the server was registered): don't
 stop. Call the same functions from the BRIDGE Python, for example:
@@ -155,6 +156,7 @@ copied, so linking again uses new links: plan the order.
 | `Plaid keys are not saved yet` | Run `setup_keys.py`. A different Windows login can't read the vault |
 | `Plaid rejected those keys` | Copy the **Production** secret, not Sandbox |
 | `The bank wants you to sign in again` | `fix_link(bank)`, open the page, user signs in |
+| Breaks again a minute after a working `fix_link` | The bank wants a code on every live balance (Prosper does). `live_check(bank, False)`, then `fix_link` once more |
 | `still_waiting` after the user says done | They stopped on **Your accounts**; click **Continue** |
 | A bank the form warned about won't link | The **Website** field on the Trial form was empty |
 | Balance marked `saved` | The bank didn't answer live; try later or use the app |

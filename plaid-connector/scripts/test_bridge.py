@@ -154,6 +154,26 @@ class Bridge(unittest.TestCase):
         self.assertEqual(out["accounts"][0]["source"], "saved")
         self.assertIn("no live balance", out["problems"][0])
 
+    def test_live_check_off_skips_the_live_call(self):
+        self.link("Picky Card", "i1")
+        self.link("Other Bank", "i2")
+        self.assertEqual(server.live_check("Picky", False)["live_balance_checks"], False)
+        REPLIES["/accounts/get"] = {"accounts": [CARD]}
+        REPLIES["/accounts/balance/get"] = {"accounts": [CHECKING]}
+        out = server.balances()
+        called = [(p, b["access_token"]) for p, b, _ in CALLS if p.startswith("/accounts")]
+        self.assertIn(("/accounts/get", "access-i1"), called)
+        self.assertNotIn(("/accounts/balance/get", "access-i1"), called)
+        self.assertIn(("/accounts/balance/get", "access-i2"), called)
+        self.assertEqual(sorted(r["source"] for r in out["accounts"]), ["live", "saved"])
+        self.assertEqual(out["problems"], [])
+        server.live_check("Picky", True)
+        CALLS.clear()
+        server.balances("Picky")
+        self.assertEqual([p for p, _, _ in CALLS], ["/accounts/balance/get"])
+        with self.assertRaises(ValueError):
+            server.live_check("", False)
+
     def test_one_broken_bank_does_not_hide_the_other(self):
         self.link("Broken", "i1")
         self.link("Working", "i2")
