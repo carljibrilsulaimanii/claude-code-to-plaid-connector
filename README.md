@@ -1,7 +1,7 @@
 <!--
   README.md -- claude-code-to-plaid-connector
   Author:  Jibril Sulaiman (with Claude Code)
-  Date:    2026-12-14
+  Date:    2026-12-14 (updated 2026-12-16: one Plaid page links several banks)
   What:    Build guide for a local, read-only MCP server that lets Claude Code see your own
            bank and credit card balances, transactions and due dates through Plaid, plus the
            Claude Code skill that runs it.
@@ -167,7 +167,7 @@ vault, so no account is touched:
 Runs [`test_bridge.py`](plaid-connector/scripts/test_bridge.py). Two lines about a
 "Test Bank" are part of the tests.
 
-✅ **Check:** the output ends with `Ran 15 tests` and `OK`.
+✅ **Check:** the output ends with `Ran 18 tests` and `OK`.
 
 ## Step 2: Register it with Claude Code
 
@@ -325,7 +325,8 @@ The script makes one harmless call to Plaid to check the keys before it keeps th
 
 ## Step 6: Link your banks and cards
 
-About 3 minutes per bank. You can open several at once, each in its own tab.
+About 3 minutes per bank. One Plaid page takes all of them in a row, so you go through
+Plaid's own screens once instead of once per bank.
 
 > ⚠️ **You get 10 links in total, and unlinking doesn't give one back.** One sign-in covers
 > every account at that bank. Link your main checking account first, then the cards with the
@@ -333,11 +334,14 @@ About 3 minutes per bank. You can open several at once, each in its own tab.
 > can go in by hand ([Step 7](#step-7-add-the-cards-plaid-cant-reach)).
 
 **6a.** Ask Claude: *"Link my checking bank and my two biggest cards with Plaid"*. Claude checks
-`status`, then runs `link_bank` once per bank. Each returns a page at `secure.plaid.com`, and
-Claude opens them if it has Claude in Chrome.
+`status`, then runs `link_bank` once. It returns one page at `secure.plaid.com` for all the
+banks (Plaid calls this [Multi-Item Link](https://plaid.com/docs/link/multi-item-link/)), and
+Claude opens it if it has Claude in Chrome. Claude also tells you how many links you have
+left: don't add more banks than that.
 
-**6b.** On the first screen, *"… uses Plaid to connect your account"*, you can type a phone
-number or click **Continue without phone number**.
+**6b.** On the first screen, *"… uses Plaid to connect your account"*, click **Continue
+without phone number**. Typing a number makes Plaid text you a code, now and on later visits.
+Each bank may still send its own code when you sign in to it; Plaid can't skip that.
 
 ![Plaid link first screen with a phone number box and Continue without phone number](images/07-plaid-link-start.png)
 
@@ -357,13 +361,20 @@ number or click **Continue without phone number**.
 > ⚠️ **People stop on this screen.** The sign-in feels finished, but nothing is saved until
 > you click **Continue** and see **Success**. If Claude says `still_waiting`, this is why.
 
-**6e.** Come straight back and say *"Done."* Claude runs `finish_link`, which reports
-`added` and `links used`.
+**6e.** To add the next bank, take Plaid's option to add another account after
+**Success**, and repeat 6c and 6d. When the last bank is in, finish the page.
+
+**6f.** Come straight back and say *"Done."* Claude runs `finish_link`, which reports
+`added` and `links used`. Banks you added are saved even if the page is still open; it
+shows `still_waiting` until you finish the page.
+
+If Plaid ever refuses the all-banks page, `link_bank` says so (`why_one_bank_only`) and
+gives a page for one bank. Claude then runs it once per bank, each in its own tab.
 
 > ⚠️ **Do it within 30 minutes.** After that Plaid discards the sign-in, nothing is saved,
 > and the link may still count toward your 10.
 
-**6f.** Ask *"What are my balances?"* and compare them with the bank's app.
+**6g.** Ask *"What are my balances?"* and compare them with the bank's app.
 
 | You got | Cause | Fix |
 |---|---|---|
@@ -421,8 +432,8 @@ both sides before calling it missed.
 | Tool | Does |
 |---|---|
 | `status` | Keys saved or not, linked banks, links used out of 10, hand-entered cards |
-| `link_bank` | Starts a new bank link and returns Plaid's page |
-| `finish_link` | Saves the links you completed. Safe to repeat |
+| `link_bank` | Returns one Plaid page where you add several banks in a row |
+| `finish_link` | Saves the banks you added so far. Safe to repeat |
 | `fix_link(bank)` | Sign in again when a bank asks. Doesn't use one of the 10 links |
 | `balances(bank)` | Live balances. Falls back to Plaid's last saved number, marked `saved` |
 | `transactions(start, end, bank, search, min_amount, limit)` | Transactions with totals by category. Last 30 days unless you say otherwise |
@@ -468,7 +479,8 @@ Each asks you to type `YES`.
 | `Plaid keys are not saved yet` | Step 5 isn't done, or a different Windows login | [Step 5](#step-5-save-your-keys) |
 | `The bank wants you to sign in again` | The bank ended the connection | Ask Claude to use `fix_link`; don't link it again |
 | A bank asks you to sign in again minutes after `fix_link` worked | Some banks (Prosper, for one) want a new one-time code every time Plaid asks for a live balance | Ask Claude to run `live_check("bank name", false)`, then `fix_link` once more. That bank then shows Plaid's saved balance, which Plaid refreshes in the background |
-| `still_waiting` after you said done | You stopped on **Your accounts** | [6d](#step-6-link-your-banks-and-cards) |
+| `still_waiting` after you said done | You stopped on **Your accounts**, or haven't finished the page after your last bank | [6d and 6e](#step-6-link-your-banks-and-cards) |
+| A Plaid text code for every bank | You typed a phone number on the first screen, or Plaid gave one page per bank | Click **Continue without phone number**; see [6b](#step-6-link-your-banks-and-cards) |
 | Balance marked `saved` | The bank didn't answer the live request | Try later, or check the bank's app |
 | A card shows no minimum or due date | That issuer doesn't share statement details | Check the card's app, or [7a](#step-7-add-the-cards-plaid-cant-reach) |
 | `Error executing tool` with no reason | With `mcp` 2.x only a `ToolError` message reaches Claude | Expected problems are passed on by `tool()` in [`server.py`](plaid-connector/scripts/server.py); run the tests from [Step 1e](#step-1-build-the-server) for the rest |

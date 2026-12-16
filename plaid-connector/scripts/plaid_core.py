@@ -28,7 +28,10 @@ HOSTS = {
 
 # The only endpoints this program can call. None of them can move money, and
 # /auth/get (full account and routing numbers) is left out on purpose.
+# /user/create only makes the Plaid user record that lets one Link page add
+# several banks (Multi-Item Link); it reads and moves nothing.
 READ_ENDPOINTS = frozenset({
+    "/user/create",
     "/link/token/create",
     "/link/token/get",
     "/item/public_token/exchange",
@@ -57,7 +60,8 @@ class SetupNeeded(Exception):
 
 def _empty():
     return {"client_id": "", "secret": "", "env": "production",
-            "items": [], "pending": [], "hand_cards": [], "slots_used": 0}
+            "items": [], "pending": [], "hand_cards": [], "slots_used": 0,
+            "plaid_user": {}}
 
 
 def load():

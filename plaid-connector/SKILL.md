@@ -58,8 +58,8 @@ No Python: compare the folder with the GitHub link above by hand.
 | Tool | Use |
 |---|---|
 | `status` | Keys saved, banks linked, links used of 10, cards entered by hand |
-| `link_bank` | Returns a one-time Plaid page for a new bank or card |
-| `finish_link` | Saves finished links. Safe to repeat |
+| `link_bank` | Returns one Plaid page where the user adds several banks or cards in a row |
+| `finish_link` | Saves banks added so far. Safe to repeat |
 | `fix_link(bank)` | Repair sign-in for a linked bank. Uses no link |
 | `balances(bank)` | Live balances, falling back to saved ones |
 | `transactions(start, end, bank, search, min_amount, limit)` | Transactions with totals. Totals include transfers and card payments |
@@ -81,7 +81,7 @@ Run it with BRIDGE as the working folder. Open a new session later to get the to
 Follow the README's Steps 1 to 3. In short:
 
 1. **Build** (README Step 1): copy `scripts/` to BRIDGE, make `.venv`, install
-   `requirements.txt`, run `test_bridge.py`. Expect `Ran 15 tests` and `OK`.
+   `requirements.txt`, run `test_bridge.py`. Expect `Ran 18 tests` and `OK`.
 2. **Register** (Step 2): `register.py`. New sessions see the tools.
 3. **Plaid account** (Step 3). The user does each click; Claude may open the pages:
    - https://dashboard.plaid.com/signup → **Personal use** → **Next** → sign up (Google
@@ -101,12 +101,17 @@ Follow the README's Steps 1 to 3. In short:
 
 ## Linking a bank or card
 
-1. `status`. Check the bank isn't already linked and a link is free.
-2. `link_bank`. Open `open_this_page` in the user's browser, one tab per bank. Several
-   tabs at once are fine.
+1. `status`. Check the banks aren't already linked and enough links are free.
+2. `link_bank` once, for all the banks. Open `open_this_page` in the user's browser.
+   When `several_banks_on_this_page` is true, the user adds every bank on that one page,
+   so Plaid's phone code comes at most once. Tell them `links_free`: each bank added uses
+   one. When it's false, Plaid refused the several-bank page (`why_one_bank_only`): call
+   `link_bank` again for each further bank, one tab each.
 3. Tell the user:
-   - On the first screen, **Continue without phone number** is fine.
-   - Pick the bank and sign in on its own page.
+   - On the first screen, **Continue without phone number** skips Plaid's text code.
+     Each bank may still send its own code; that can't be skipped.
+   - Pick the bank and sign in on its own page. To add the next bank, choose the
+     option to add another account when Plaid offers it, then finish.
    - Plaid may list a card under its own brand or its issuer. Venmo's card can appear
      as "Venmo - Personal" (Synchrony issues it), and store cards under Synchrony or
      Comenity. If it isn't listed, close the tab:
@@ -114,8 +119,9 @@ Follow the README's Steps 1 to 3. In short:
    - On **Your accounts**, click **Continue**, and wait for **Success**. Users often
      stop on Your accounts. If `finish_link` keeps saying `still_waiting`, look at the
      tab and point at the button.
-4. `finish_link` the moment they say done. Then `balances(bank)`, and ask the user to
-   compare it with the bank's app.
+4. `finish_link` the moment they say done. Banks added so far are saved even if the
+   page is still open; it stays `still_waiting` until the user finishes it. Then
+   `balances(bank)` for each new bank, and ask the user to compare with the bank's app.
 5. Read out anything due in the next few days, with its minimum.
 
 ## Cards Plaid can't reach
@@ -157,7 +163,8 @@ copied, so linking again uses new links: plan the order.
 | `Plaid rejected those keys` | Copy the **Production** secret, not Sandbox |
 | `The bank wants you to sign in again` | `fix_link(bank)`, open the page, user signs in |
 | Breaks again a minute after a working `fix_link` | The bank wants a code on every live balance (Prosper does). `live_check(bank, False)`, then `fix_link` once more |
-| `still_waiting` after the user says done | They stopped on **Your accounts**; click **Continue** |
+| `still_waiting` after the user says done | They stopped on **Your accounts**, or haven't finished the several-bank page; click **Continue** or **Done** |
+| A Plaid text code for every bank | The page was opened one bank at a time (`several_banks_on_this_page` false), or they gave a phone number; choose **Continue without phone number** |
 | A bank the form warned about won't link | The **Website** field on the Trial form was empty |
 | Balance marked `saved` | The bank didn't answer live; try later or use the app |
 | `Error executing tool` with no reason | Run `test_bridge.py`; only `ToolError` text reaches Claude with `mcp` 2.x |

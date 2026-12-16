@@ -98,11 +98,16 @@ class Bridge(unittest.TestCase):
             pc.call("/accounts/get")
 
     def test_link_then_finish_saves_once(self):
+        REPLIES["/user/create"] = {"user_id": "usr_1", "request_id": "r"}
         REPLIES["/link/token/create"] = {"link_token": "L1", "hosted_link_url": "https://x/hl",
                                          "expiration": soon()}
         out = server.link_bank()
         self.assertEqual(out["open_this_page"], "https://x/hl")
-        self.assertIn("hosted_link", CALLS[0][1])
+        self.assertTrue(out["several_banks_on_this_page"])
+        sent = [b for p, b, _ in CALLS if p == "/link/token/create"][0]
+        self.assertIn("hosted_link", sent)
+        self.assertEqual((sent["enable_multi_item_link"], sent["user_id"]), (True, "usr_1"))
+        self.assertNotIn("usr_1", json.dumps(server.status()))
         REPLIES["/link/token/get"] = {"link_sessions": [], "expiration": soon()}
         self.assertEqual(server.finish_link()["still_waiting"], 1)
         REPLIES["/link/token/get"] = {"link_sessions": [session(("P1", "Test Bank"))],
@@ -124,7 +129,37 @@ class Bridge(unittest.TestCase):
         REPLIES["/item/public_token/exchange"] = {"item_id": "i1", "access_token": "t"}
         self.assertEqual(server.finish_link()["added"], ["Test Bank"])
 
+    def test_several_banks_saved_as_they_arrive(self):
+        with pc.edit() as v:
+            v["pending"].append({"link_token": "L1", "kind": "new", "multi": True})
+        one = {"results": {"item_add_results": [
+            {"public_token": "P1", "institution": {"name": "Bank A"}}]}}
+        REPLIES["/link/token/get"] = {"link_sessions": [one], "expiration": soon()}
+        REPLIES["/item/public_token/exchange"] = lambda b: {
+            "item_id": b["public_token"], "access_token": "t-" + b["public_token"]}
+        out = server.finish_link()
+        self.assertEqual((out["added"], out["still_waiting"]), (["Bank A"], 1))
+        REPLIES["/link/token/get"] = {"link_sessions": [session(
+            ("P1", "Bank A"), ("P2", "Bank B"))], "expiration": soon()}
+        out = server.finish_link()
+        self.assertEqual((out["added"], out["still_waiting"], out["links_used"]),
+                         (["Bank B"], 0, "2 of 10"))
+        self.assertEqual(pc.load()["pending"], [])
+
+    def test_one_bank_page_when_several_is_refused(self):
+        REPLIES["/user/create"] = {"user_id": "usr_1", "request_id": "r"}
+        ok = {"link_token": "L1", "hosted_link_url": "u", "expiration": soon()}
+        REPLIES["/link/token/create"] = lambda b: (
+            err("INVALID_FIELD", "INVALID_REQUEST") if b.get("enable_multi_item_link") else ok)
+        out = server.link_bank()
+        self.assertFalse(out["several_banks_on_this_page"])
+        self.assertIn("INVALID_FIELD", out["why_one_bank_only"])
+        self.assertFalse(pc.load()["pending"][0]["multi"])
+        server.link_bank()
+        self.assertEqual([p for p, _, _ in CALLS].count("/user/create"), 1)
+
     def test_link_retries_without_card_details(self):
+        REPLIES["/user/create"] = {"user_id": "usr_1", "request_id": "r"}
         ok = {"link_token": "L1", "hosted_link_url": "u", "expiration": soon()}
         REPLIES["/link/token/create"] = lambda b: (
             {**err("INVALID_PRODUCT", "INVALID_INPUT"), "error_message": "liabilities not enabled"}

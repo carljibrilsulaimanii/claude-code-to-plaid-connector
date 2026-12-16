@@ -86,36 +86,70 @@ def create_link(extra):
     return pc.call("/link/token/create", body)
 
 
+def plaid_user():
+    """The Plaid user record that Multi-Item Link needs, made once and kept in the vault.
+    Plaid returns the same record for the same client_user_id, so a lost copy is harmless."""
+    saved = pc.load().get("plaid_user")
+    if saved:
+        return saved
+    r = pc.call("/user/create", {"client_user_id": "owner"})
+    ident = {"user_id": r["user_id"]} if r.get("user_id") else {"user_token": r["user_token"]}
+    with pc.edit() as v:
+        v["plaid_user"] = ident
+    return ident
+
+
+def start_link(extra):
+    """One Plaid page for several banks (one Plaid sign-in, one phone code). If Plaid
+    refuses that, fall back to a page for a single bank. Returns (reply, several, why)."""
+    try:
+        return create_link({**extra, **plaid_user(), "enable_multi_item_link": True}), True, ""
+    except pc.PlaidError as e:
+        if e.code == "NETWORK" or "liabilities" in str(e).lower():
+            raise
+        return create_link(extra), False, explain(e)
+
+
 @tool
 def link_bank() -> dict:
-    """Start linking a new bank or card. Returns a Plaid page where the USER signs in to
-    their bank; never enter bank credentials for them. Each finished link permanently uses
-    one of 10 Trial slots, even if unlinked later, so check status() first and never relink
-    a bank that is already linked (use fix_link). Call finish_link once the user is done."""
-    v = pc.load()
+    """Start linking new banks or cards. Returns ONE Plaid page where the USER signs in to
+    every bank they want, back to back, then finishes; never enter bank credentials for
+    them. Each bank finished permanently uses one of 10 Trial slots, even if unlinked later,
+    so check status() first and never relink a bank that is already linked (use fix_link).
+    Call finish_link once the user has finished the page."""
     extra = {
         "products": ["transactions"],
         "optional_products": ["liabilities"],
         "transactions": {"days_requested": 730},
     }
     try:
-        r = create_link(extra)
+        r, several, why = start_link(extra)
     except pc.PlaidError as e:
         if "liabilities" not in str(e).lower():
             raise
         extra.pop("optional_products")
-        r = create_link(extra)
+        r, several, why = start_link(extra)
     with pc.edit() as v:
-        v["pending"].append({"link_token": r["link_token"], "kind": "new",
+        v["pending"].append({"link_token": r["link_token"], "kind": "new", "multi": several,
                              "created": datetime.now(timezone.utc).isoformat()})
-    return {
+    free = pc.TRIAL_SLOTS - v["slots_used"]
+    out = {
         "open_this_page": r["hosted_link_url"],
         "expires": r["expiration"],
+        "several_banks_on_this_page": several,
         "already_linked": [i["institution"] for i in v["items"]],
         "links_used": f"{v['slots_used']} of {pc.TRIAL_SLOTS}",
-        "next": "Call finish_link as soon as the user has finished. After 30 minutes the "
-                "link is lost and its Trial slot is wasted.",
+        "next": ("The user can add every bank on this one page, then finish it. Call "
+                 "finish_link when they say they're done. After 30 minutes the page is lost."
+                 if several else
+                 "Call finish_link as soon as the user has finished. After 30 minutes the "
+                 "link is lost and its Trial slot is wasted."),
     }
+    if several:
+        out["links_free"] = f"{free}: tell the user not to add more banks than this"
+    else:
+        out["why_one_bank_only"] = why
+    return out
 
 
 @tool
@@ -135,7 +169,9 @@ def fix_link(bank: str) -> dict:
 
 @tool
 def finish_link() -> dict:
-    """Save any bank links the user has completed on Plaid's page. Safe to call repeatedly."""
+    """Save any bank links the user has completed on Plaid's page. Safe to call repeatedly:
+    on a several-bank page, banks added so far are saved and the page counts as still
+    waiting until the user finishes it."""
     added, waiting, problems = [], 0, []
     for p in pc.load()["pending"]:
         done = False
@@ -146,24 +182,24 @@ def finish_link() -> dict:
                 done = True  # Plaid no longer knows this link session
             problems.append(explain(e))
             info = {}
-        results = []
+        results, finished, retry = [], False, False
         for s in info.get("link_sessions") or []:
             results += (s.get("results") or {}).get("item_add_results") or []
-            if s.get("finished_at") and p["kind"] == "fix":
-                done = True
+            finished = finished or bool(s.get("finished_at"))
+        if p["kind"] == "fix":
+            done = done or finished
         if p["kind"] == "new":
             exchanged = set(p.get("exchanged") or [])
             for res in results:
                 pub = res["public_token"]
                 if pub in exchanged:
-                    done = True
                     continue
                 name = (res.get("institution") or {}).get("name") or "Unknown bank"
                 try:
                     tok = pc.call("/item/public_token/exchange", {"public_token": pub})
                 except pc.PlaidError as e:
                     problems.append(f"{name}: {explain(e)}")
-                    done = e.code == "INVALID_PUBLIC_TOKEN"
+                    retry = retry or e.code != "INVALID_PUBLIC_TOKEN"
                     continue
                 # Save straight away: losing this token would waste a Trial slot.
                 with pc.edit() as v:
@@ -179,11 +215,14 @@ def finish_link() -> dict:
                         if q["link_token"] == p["link_token"]:
                             q.setdefault("exchanged", []).append(pub)
                 added.append(name)
-                done = True
+            # A one-bank page is done once its bank is saved. A several-bank page stays
+            # open until the user finishes it, because more banks can still arrive.
+            ready = finished if p.get("multi") else bool(results)
+            done = done or (ready and not retry)
         expired = info.get("expiration") and (
             datetime.fromisoformat(info["expiration"].replace("Z", "+00:00"))
             < datetime.now(timezone.utc) - timedelta(hours=1))
-        if done or (expired and not results):
+        if done or (expired and not retry):
             with pc.edit() as v:
                 v["pending"] = [q for q in v["pending"] if q["link_token"] != p["link_token"]]
         else:
